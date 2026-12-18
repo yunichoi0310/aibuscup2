@@ -3,6 +3,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import streamlit as st
+git add .
+git commit -m "Add marketing csv datasets"
+git push
 
 st.set_page_config(
     page_title="Invest in your marketing | 마케팅 예산 배분",

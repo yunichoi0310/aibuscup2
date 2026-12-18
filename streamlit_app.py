@@ -415,7 +415,7 @@ if not check_password():
     st.stop()
 
 
-# ---------- 2. 데이터 로드 (확장자 없는 marketing / inflencer 파일 완벽 지원) ----------
+# ---------- 2. 데이터 로드 ----------
 def resolve_data_file(candidates: list[str]):
     norm_targets = {unicodedata.normalize("NFC", c).lower() for c in candidates}
     script_dir = Path(__file__).resolve().parent
@@ -433,7 +433,6 @@ def resolve_data_file(candidates: list[str]):
         script_dir.parent / "data",
     ]
 
-    # 1차: 후보 이름들과 직접 매칭 (확장자 유무 모두 탐색)
     for d in direct_dirs:
         if not d.exists():
             continue
@@ -442,14 +441,21 @@ def resolve_data_file(candidates: list[str]):
             if p.is_file() and p.stat().st_size > 0:
                 return str(p.resolve())
 
-    # 2차: 저장소 전체 파일을 스캔하여 확장자 무관하게 파일명 매칭
     search_roots = []
     for r in [script_dir, cwd, script_dir.parent]:
         if r.exists() and r not in search_roots:
             search_roots.append(r)
 
     skip_parts = {".git", ".github", ".devcontainer", ".venv", "venv", "node_modules", "__pycache__"}
-    ignore_files = {"streamlit_app.py", "readme.md", "pyproject.toml", "uv.lock", "license", ".gitignore", ".python-version"}
+    ignore_files = {
+        "streamlit_app.py",
+        "readme.md",
+        "pyproject.toml",
+        "uv.lock",
+        "license",
+        ".gitignore",
+        ".python-version",
+    }
 
     for root in search_roots:
         try:
@@ -468,7 +474,6 @@ def resolve_data_file(candidates: list[str]):
 
 
 def smart_read_table(source) -> pd.DataFrame:
-    """쉼표(,)와 탭(\t) 구분자를 자동으로 감지하여 읽습니다."""
     try:
         df = pd.read_csv(source)
         if df.shape[1] <= 1:
@@ -552,7 +557,7 @@ def bootstrap_romi(daily: pd.DataFrame, n: int = 1000, seed: int = 42):
     return result
 
 
-# ---------- 4. 수확체감 모형 (채널 단위 일별 데이터) ----------
+# ---------- 4. 수확체감 모형 ----------
 def fit_power(d: pd.DataFrame):
     d = d[(d["spend"] > 0) & (d["revenue"] > 0)]
     x = np.log(d["spend"].to_numpy())
@@ -677,15 +682,15 @@ def render_weekly_pastel_bars(mkt_df: pd.DataFrame) -> str:
             segs += f'<div class="seg" style="height:{seg_h}px;background:{colors[cat_key]};"></div>'
         act_cls = "active" if wk == best_wk else ""
         cols_html += (
-            f'<div class="bar-col">'
+            '<div class="bar-col">'
             f'<div class="bar-box {act_cls}" style="height:{box_h}px;">{segs}</div>'
             f'<span class="bar-lbl {act_cls}">W{wk}</span>'
-            f"</div>"
+            "</div>"
         )
     return f'<div class="bars-wrap">{cols_html}</div>'
 
 
-# ---------- 5. 데이터 준비 (marketing / inflencer 이름 즉시 인식) ----------
+# ---------- 5. 데이터 준비 ----------
 MKT_CANDIDATES = [
     "marketing",
     "Marketing",
@@ -750,7 +755,6 @@ total_rev_feb = float(mkt["revenue"].sum())
 total_romi_feb = (total_rev_feb - total_spend_feb) / total_spend_feb * 100
 total_orders_feb = int(mkt["orders"].sum())
 
-# 상단 2단 레이아웃
 main_col, side_col = st.columns([2.35, 1.0], gap="large")
 
 with side_col:
@@ -760,46 +764,52 @@ with side_col:
         .iloc[0]
     )
     bars_html = render_weekly_pastel_bars(mkt)
+    best_cat_ko = CAT_KO.get(best_camp["category"], "")
+    best_romi_val = f'{best_camp["ROMI(%)"]:.0f}%'
+    best_camp_name = best_camp["campaign"]
+    best_orders_val = f'{int(best_camp["orders"]):,}건'
+    best_cac_val = f'{best_camp["CAC"]:,.0f} INR'
+
     side_html = (
-        f'<div class="side-panel">'
-        f'<div style="text-align:center;padding-bottom:6px;">'
-        f'<div style="width:58px;height:58px;border-radius:50%;background:#DDD6F7;'
-        f'display:inline-flex;align-items:center;justify-content:center;font-size:26px;">🚀</div>'
-        f'<div style="font-size:18px;font-weight:800;margin-top:10px;">Startup Growth Lab</div>'
-        f'<div style="font-size:12.5px;color:#7A746E;">2021.02 캠페인 퍼널 리포트</div>'
-        f"</div>"
-        f'<div class="stat-pill-bar">'
+        '<div class="side-panel">'
+        '<div style="text-align:center;padding-bottom:6px;">'
+        '<div style="width:58px;height:58px;border-radius:50%;background:#DDD6F7;'
+        'display:inline-flex;align-items:center;justify-content:center;font-size:26px;">🚀</div>'
+        '<div style="font-size:18px;font-weight:800;margin-top:10px;">Startup Growth Lab</div>'
+        '<div style="font-size:12.5px;color:#7A746E;">2021.02 캠페인 퍼널 리포트</div>'
+        "</div>"
+        '<div class="stat-pill-bar">'
         f'<span>🛒 총 전환 주문 <b>{total_orders_feb:,}건</b></span>'
-        f'<span style="color:#7A746E;">11 캠페인 ›</span>'
-        f"</div>"
-        f'<div class="white-card">'
-        f'<div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;color:#7A746E;">'
-        f"<span>Weekly Revenue Mix</span><span>Feb ▾</span></div>"
-        f'<div class="act-head" style="margin-top:6px;">'
+        '<span style="color:#7A746E;">11 캠페인 ›</span>'
+        "</div>"
+        '<div class="white-card">'
+        '<div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;color:#7A746E;">'
+        "<span>Weekly Revenue Mix</span><span>Feb ▾</span></div>"
+        '<div class="act-head" style="margin-top:6px;">'
         f'<span class="act-big">+{total_romi_feb:.1f}%</span>'
-        f'<span class="act-tag">👍 전체 평균 ROMI</span>'
-        f"</div>"
+        '<span class="act-tag">👍 전체 평균 ROMI</span>'
+        "</div>"
         f"{bars_html}"
-        f"</div>"
-        f'<div class="sec-heading" style="margin-top:18px;">Top Performing Campaign</div>'
-        f'<div class="p-card p-pink" style="min-height:140px;padding:18px 20px;">'
-        f'<div class="p-top">'
-        f'<span class="p-cat"><span class="p-icon">🏆</span>{CAT_KO.get(best_camp["category"], "")}</span>'
-        f'<span class="white-pill">★ {best_camp["ROMI(%)"]:.0f}%</span>'
-        f"</div>"
-        f'<div class="p-title" style="font-size:18px;margin:12px 0 8px;">{best_camp["campaign"]}</div>'
-        f'<div class="p-foot"><span>주문 {int(best_camp["orders"]):,}건</span>'
-        f'<span>CAC {best_camp["CAC"]:,.0f} INR</span></div>'
-        f"</div>"
-        f'<div class="p-card p-peach" style="min-height:110px;padding:16px 20px;margin-top:12px;">'
-        f'<div class="p-top">'
-        f'<span class="p-cat"><span class="p-icon">💡</span>핵심 인사이트</span>'
-        f'<span class="white-pill">Top 1</span>'
-        f"</div>"
-        f'<div style="font-size:13.5px;font-weight:700;color:#2B2927;margin-top:10px;line-height:1.45;">'
-        f"인플루언서 채널이 소셜 유료광고 대비 약 2.1배 높은 리드→구매 전환율(17.8%)을 기록했습니다."
-        f"</div></div>"
-        f"</div>"
+        "</div>"
+        '<div class="sec-heading" style="margin-top:18px;">Top Performing Campaign</div>'
+        '<div class="p-card p-pink" style="min-height:140px;padding:18px 20px;">'
+        '<div class="p-top">'
+        f'<span class="p-cat"><span class="p-icon">🏆</span>{best_cat_ko}</span>'
+        f'<span class="white-pill">★ {best_romi_val}</span>'
+        "</div>"
+        f'<div class="p-title" style="font-size:18px;margin:12px 0 8px;">{best_camp_name}</div>'
+        f'<div class="p-foot"><span>주문 {best_orders_val}</span>'
+        f'<span>CAC {best_cac_val}</span></div>'
+        "</div>"
+        '<div class="p-card p-peach" style="min-height:110px;padding:16px 20px;margin-top:12px;">'
+        '<div class="p-top">'
+        '<span class="p-cat"><span class="p-icon">💡</span>핵심 인사이트</span>'
+        '<span class="white-pill">Top 1</span>'
+        "</div>"
+        '<div style="font-size:13.5px;font-weight:700;color:#2B2927;margin-top:10px;line-height:1.45;">'
+        "인플루언서 채널이 소셜 유료광고 대비 약 2.1배 높은 리드→구매 전환율(17.8%)을 기록했습니다."
+        "</div></div>"
+        "</div>"
     )
     html(side_html)
 
@@ -833,16 +843,16 @@ with main_col:
             romi_sign = "+" if r["ROMI(%)"] >= 0 else ""
             cards_html += (
                 f'<div class="p-card {meta["cls"]}">'
-                f'<div class="p-top">'
+                '<div class="p-top">'
                 f'<span class="p-cat"><span class="p-icon">{meta["icon"]}</span>{meta["en"]}</span>'
                 f'<span class="pill-group"><span class="white-pill">★ {romi_sign}{r["ROMI(%)"]:.1f}%</span>{top_badge}</span>'
-                f"</div>"
+                "</div>"
                 f'<div class="p-title">{CAT_KO.get(ckey, ckey)} 채널<br>'
                 f'<span style="font-size:15px;font-weight:700;opacity:0.82;">매출 INR {r["revenue"]:,.0f}</span></div>'
-                f'<div class="p-foot">'
+                '<div class="p-foot">'
                 f'<span>주문 {int(r["orders"]):,}건 · 전환율 {r["Conv2(%)"]:.1f}%</span>'
                 f'<span>CAC {r["CAC"]:,.0f}</span>'
-                f"</div></div>"
+                "</div></div>"
             )
         html(f'<div class="pastel-grid">{cards_html}</div>')
 
@@ -928,16 +938,18 @@ with main_col:
         man_rev = float(manual_df["예상 매출(INR)"].sum())
         man_romi = (man_rev - total) / total * 100 if total > 0 else 0.0
 
-        html(
-            f'<div class="kpi-row">'
-            f'<div class="kpi-box"><div class="kpi-lbl">추천 배분 예상 매출</div>'
+        kpi_sim_html = (
+            '<div class="kpi-row">'
+            '<div class="kpi-box"><div class="kpi-lbl">추천 배분 예상 매출</div>'
             f'<div class="kpi-val">INR {rec_rev:,.0f}</div></div>'
-            f'<div class="kpi-box"><div class="kpi-lbl">추천 배분 예상 ROMI</div>'
+            '<div class="kpi-box"><div class="kpi-lbl">추천 배분 예상 ROMI</div>'
             f'<div class="kpi-val">+{rec_romi:.1f}%</div></div>'
-            f'<div class="kpi-box"><div class="kpi-lbl">직접 배분 대비 매출 증분</div>'
+            '<div class="kpi-box"><div class="kpi-lbl">직접 배분 대비 매출 증분</div>'
             f'<div class="kpi-val">{rec_rev - man_rev:+,.0f}</div></div>'
-            f"</div>"
+            "</div>"
         )
+        html(kpi_sim_html)
+
         if cap_opt and alloc_sum < total * 0.999:
             st.info(
                 f"과거 일 최대 지출 상한을 적용하여 총 {alloc_sum:,.0f} INR만 배정되었습니다 "
@@ -953,15 +965,16 @@ with main_col:
             romi_txt = f'{r["예상 ROMI(%)"]:+.1f}%' if pd.notna(r["예상 ROMI(%)"]) else "미배정"
             sim_cards += (
                 f'<div class="p-card {meta["cls"]}" style="min-height:150px;">'
-                f'<div class="p-top">'
+                '<div class="p-top">'
                 f'<span class="p-cat"><span class="p-icon">{meta["icon"]}</span>{CAT_KO.get(ckey, ckey)}</span>'
                 f'<span class="pill-group"><span class="white-pill">비중 {share:.0f}%</span>'
                 f'<span class="white-pill">★ {romi_txt}</span></span>'
-                f"</div>"
+                "</div>"
                 f'<div class="p-title" style="font-size:19px;">배정: INR {r["배정 예산(INR)"]:,.0f}</div>'
-                f'<div class="p-foot"><span>예상 매출 INR {r["예상 매출(INR)"]:,.0f}</span>'
-                f'<span>{r["신뢰도 참고"]}</span></div>'
-                f"</div>"
+                '<div class="p-foot">'
+                f'<span>예상 매출 INR {r["예상 매출(INR)"]:,.0f}</span>'
+                f'<span>{r["신뢰도 참고"]}</span>'
+                "</div></div>"
             )
         html(f'<div class="pastel-grid">{sim_cards}</div>')
 
@@ -993,6 +1006,97 @@ with main_col:
     # ----- 탭 C: 데이터 진단 -----
     with tab1:
         html('<div class="sec-heading">1. 마케팅 퍼널 데이터(Marketing) 품질 및 정제 내역</div>')
+        row_cnt_str = f"{len(mkt):,}행"
+        null_cnt_str = f"{int(mkt.isnull().sum().sum())}건"
+        kpi_diag_html = (
+            '<div class="kpi-row">'
+            '<div class="kpi-box"><div class="kpi-lbl">총 관측 행 수</div>'
+            f'<div class="kpi-val">{row_cnt_str}</div></div>'
+            '<div class="kpi-box"><div class="kpi-lbl">수집 기간</div>'
+            '<div class="kpi-val">21.02.01 ~ 02.28</div></div>'
+            '<div class="kpi-box"><div class="kpi-lbl">결측치 합계</div>'
+            f'<div class="kpi-val">{null_cnt_str}</div></div>'
+            "</div>"
+        )
+        html(kpi_diag_html)
+
+        st.write("**원본 캠페인 이름 표기 불일치 점검** (`facebOOK_tier2` → 소문자 표준화 처리)")
+        camp_cnt = mkt.groupby("campaign_name").size().rename("행 수").reset_index()
+        st.dataframe(camp_cnt, hide_index=True)
+
+        html('<div class="sec-heading">2. 인플루언서 데이터(inflencer) 품질 진단 및 기각 근거</div>')
+        if inf is None:
+            up_inf = st.file_uploader(
+                "인플루언서 데이터 파일이 비어 있거나 인식되지 않았습니다. 필요 시 여기에 직접 업로드하세요 (선택)",
+                type=None,
+            )
+            if up_inf is not None:
+                inf = smart_read_table(up_inf)
+                inf.columns = [str(c).strip() for c in inf.columns]
+
+        if inf is not None:
+            num = ["engagements", "estimated_reach", "product_sales", "campaign_duration_days"]
+            if all(col in inf.columns for col in num):
+                d_c1, d_c2 = st.columns(2)
+                d_c1.metric(
+                    "비논리 이상치 (참여수 > 도달수)",
+                    f"{(inf['engagements'] > inf['estimated_reach']).sum():,}건",
+                )
+                d_c2.metric(
+                    "비논리 이상치 (판매수 > 도달수)",
+                    f"{(inf['product_sales'] > inf['estimated_reach']).sum():,}건",
+                )
+                st.write("**수치형 변수 간 상관계수 행렬** (모든 상관계수가 0에 수렴하는 무작위 합성 데이터)")
+                st.dataframe(inf[num].corr().round(4))
+                if "platform" in inf.columns:
+                    st.write("**플랫폼별 평균 판매량 비교**")
+                    plat_mean = (
+                        inf.groupby("platform")["product_sales"]
+                        .mean()
+                        .round(1)
+                        .rename("평균 판매량")
+                        .reset_index()
+                    )
+                    st.dataframe(plat_mean, hide_index=True)
+                st.info(
+                    "검증 결과 독립 난수로 생성된 합성 데이터로 확인되어, "
+                    "왜곡된 추천을 막기 위해 예측 엔진에서 공식 배제했습니다."
+                )
+            else:
+                st.warning(f"인플루언서 파일의 컬럼 구조가 예상과 다릅니다. 현재 컬럼: {list(inf.columns)}")
+
+    # ----- 탭 D: 검증과 한계 -----
+    with tab4:
+        html('<div class="sec-heading">로그-로그 회귀 모형 탄력성 요약</div>')
+        mdl = pd.DataFrame(
+            [
+                {
+                    "채널": CAT_KO.get(c, c),
+                    "관측 일수": m["n"],
+                    "일 최대 관측 지출(INR)": round(m["max"]),
+                    "탄력성 b": round(m["b"], 3),
+                    "해석": (
+                        "1 미만: 지출 증가 대비 매출 증가율 둔화(수확체감)"
+                        if m["b"] < 1
+                        else "1 이상: 관측 구간 내 선형~체증 반응(외삽 주의)"
+                    ),
+                }
+                for c, m in models.items()
+            ]
+        )
+        st.dataframe(mdl, hide_index=True)
+
+        html('<div class="sec-heading">시간순 홀드아웃 검증 (2월 1~21일 학습 → 2월 22~28일 예측)</div>')
+        hold = holdout_check(daily, CUTOFF)
+        st.dataframe(hold.round(1), hide_index=True)
+        st.caption("모형 MAE가 기준선(단순 평균) MAE보다 낮을수록 예측력이 우수함을 의미합니다.")
+
+        html('<div class="sec-heading">분석 및 의사결정 시 한계점</div>')
         html(
-            f'<div class="kpi-row">'
-            f'<div class="kpi-box"><div class="kpi-lbl">총 관측 행 수
+            '<div class="white-card" style="line-height:1.75;font-size:14.5px;color:#3E3B38;">'
+            "• <b>표본 기간 제약</b>: 2021년 2월(28일) 단일 월 데이터이므로 계절성과 장기 이월 효과를 반영하지 못합니다.<br>"
+            "• <b>내생성 및 인과 한계</b>: 과거 예산이 무작위 배정되지 않았으므로 회귀식은 인과적 보장치가 아닌 관측 기반 추정치입니다.<br>"
+            "• <b>시장 환경 차이</b>: 인도 루피(INR) 기준 단가이므로 국내 적용 시에는 상대적 비율(ROMI, 전환율, 예산 비중) 위주로 참고해야 합니다.<br>"
+            "• <b>실무 적용 제언</b>: 시뮬레이터가 추천한 예산 비중을 초기 가이드라인으로 삼고, 소규모 A/B 테스트로 한계 효율을 재검증하세요."
+            "</div>"
+        )

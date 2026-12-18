@@ -415,54 +415,76 @@ if not check_password():
     st.stop()
 
 
-# ---------- 2. 데이터 로드 (전체 하위 폴더 자동 탐색 + 캐시 꼬임 방지) ----------
-def resolve_csv_path(filename: str):
-    target = unicodedata.normalize("NFC", filename).lower()
+# ---------- 2. 데이터 로드 (확장자 없는 marketing / inflencer 파일 완벽 지원) ----------
+def resolve_data_file(candidates: list[str]):
+    norm_targets = {unicodedata.normalize("NFC", c).lower() for c in candidates}
     script_dir = Path(__file__).resolve().parent
     cwd = Path.cwd().resolve()
 
-    # 1차: 가장 유력한 직접 경로 확인 (한글 NFC/NFD 모두 대응)
     direct_dirs = [
         script_dir,
+        cwd,
         script_dir / "데이터",
         script_dir / "data",
+        cwd / "데이터",
+        cwd / "data",
         script_dir.parent,
         script_dir.parent / "데이터",
         script_dir.parent / "data",
-        cwd,
-        cwd / "데이터",
-        cwd / "data",
-        Path("/workspaces/aibuscup"),
-        Path("/workspaces/aibuscup/데이터"),
-        Path("/workspaces/aibuscup/data"),
     ]
+
+    # 1차: 후보 이름들과 직접 매칭 (확장자 유무 모두 탐색)
     for d in direct_dirs:
-        p = d / filename
-        if p.is_file():
-            return str(p.resolve())
+        if not d.exists():
+            continue
+        for name in candidates:
+            p = d / name
+            if p.is_file() and p.stat().st_size > 0:
+                return str(p.resolve())
 
-    # 2차: 워크스페이스 전체 하위 폴더 재귀 검색 (파일명 대소문자 무시)
+    # 2차: 저장소 전체 파일을 스캔하여 확장자 무관하게 파일명 매칭
     search_roots = []
-    for root in [cwd, script_dir, script_dir.parent, Path("/workspaces/aibuscup")]:
-        if root.exists() and root not in search_roots:
-            search_roots.append(root)
+    for r in [script_dir, cwd, script_dir.parent]:
+        if r.exists() and r not in search_roots:
+            search_roots.append(r)
 
-    skip_parts = {".git", ".venv", "venv", "node_modules", "__pycache__"}
+    skip_parts = {".git", ".github", ".devcontainer", ".venv", "venv", "node_modules", "__pycache__"}
+    ignore_files = {"streamlit_app.py", "readme.md", "pyproject.toml", "uv.lock", "license", ".gitignore", ".python-version"}
+
     for root in search_roots:
         try:
-            for p in root.rglob("*.csv"):
-                if any(part in skip_parts for part in p.parts):
+            for p in root.rglob("*"):
+                if not p.is_file() or any(part in skip_parts for part in p.parts):
                     continue
                 pname = unicodedata.normalize("NFC", p.name).lower()
-                if pname == target:
+                pstem = unicodedata.normalize("NFC", p.stem).lower()
+                if pname in ignore_files:
+                    continue
+                if (pname in norm_targets or pstem in norm_targets) and p.stat().st_size > 0:
                     return str(p.resolve())
         except Exception:
             continue
     return None
 
 
+def smart_read_table(source) -> pd.DataFrame:
+    """쉼표(,)와 탭(\t) 구분자를 자동으로 감지하여 읽습니다."""
+    try:
+        df = pd.read_csv(source)
+        if df.shape[1] <= 1:
+            if hasattr(source, "seek"):
+                source.seek(0)
+            df = pd.read_csv(source, sep=None, engine="python")
+        return df
+    except Exception:
+        if hasattr(source, "seek"):
+            source.seek(0)
+        return pd.read_csv(source, sep=None, engine="python")
+
+
 def prep_marketing_df(raw_df: pd.DataFrame) -> pd.DataFrame:
     df = raw_df.copy()
+    df.columns = [str(c).strip() for c in df.columns]
     df["c_date"] = pd.to_datetime(df["c_date"])
     df["campaign"] = df["campaign_name"].astype(str).str.lower().str.strip()
     df["tier"] = np.where(
@@ -472,17 +494,21 @@ def prep_marketing_df(raw_df: pd.DataFrame) -> pd.DataFrame:
     )
     if "mark_spent" in df.columns:
         df = df.rename(columns={"mark_spent": "spend"})
+    for col in SUM_COLS:
+        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
     return df
 
 
 @st.cache_data
-def read_marketing_cached(resolved_path: str) -> pd.DataFrame:
-    return prep_marketing_df(pd.read_csv(resolved_path))
+def read_marketing_cached(resolved_path: str, mtime: float) -> pd.DataFrame:
+    return prep_marketing_df(smart_read_table(resolved_path))
 
 
 @st.cache_data
-def read_influencer_cached(resolved_path: str) -> pd.DataFrame:
-    return pd.read_csv(resolved_path)
+def read_influencer_cached(resolved_path: str, mtime: float) -> pd.DataFrame:
+    df = smart_read_table(resolved_path)
+    df.columns = [str(c).strip() for c in df.columns]
+    return df
 
 
 # ---------- 3. 지표 계산 ----------
@@ -659,23 +685,60 @@ def render_weekly_pastel_bars(mkt_df: pd.DataFrame) -> str:
     return f'<div class="bars-wrap">{cols_html}</div>'
 
 
-# ---------- 5. 데이터 준비 및 비상 업로더 ----------
-mkt_path = resolve_csv_path("Marketing.csv")
-inf_path = resolve_csv_path("influencer_marketing_roi_dataset.csv")
+# ---------- 5. 데이터 준비 (marketing / inflencer 이름 즉시 인식) ----------
+MKT_CANDIDATES = [
+    "marketing",
+    "Marketing",
+    "Marketing.csv",
+    "marketing.csv",
+    "marketing.txt",
+    "마케팅",
+    "마케팅.csv",
+]
+INF_CANDIDATES = [
+    "inflencer",
+    "influencer",
+    "inflencer.csv",
+    "influencer.csv",
+    "influencer_marketing_roi_dataset.csv",
+    "influencer_marketing_roi_dataset",
+    "인플렌서",
+    "인플루언서",
+    "인플렌서.csv",
+    "인플루언서.csv",
+]
 
+mkt_path = resolve_data_file(MKT_CANDIDATES)
+inf_path = resolve_data_file(INF_CANDIDATES)
+
+mkt = None
 if mkt_path is not None:
-    mkt = read_marketing_cached(mkt_path)
-else:
+    try:
+        mkt = read_marketing_cached(mkt_path, Path(mkt_path).stat().st_mtime)
+    except Exception as e:
+        st.error(f"`{Path(mkt_path).name}` 파일을 읽는 중 형식 오류가 발생했습니다: {e}")
+
+if mkt is None:
+    script_dir = Path(__file__).resolve().parent
+    existing_files = [p.name for p in script_dir.iterdir() if p.is_file()]
     st.warning(
-        f"폴더에서 Marketing.csv를 찾지 못했습니다. "
-        f"(현재 실행 파일 위치: `{Path(__file__).resolve()}` / 작업 경로: `{Path.cwd()}`)"
+        f"폴더에서 마케팅 데이터를 읽지 못했습니다. "
+        f"(현재 폴더 내 파일 목록: `{existing_files}`)"
     )
-    up_mkt = st.file_uploader("여기에 Marketing.csv 파일을 직접 올려서 바로 실행할 수 있습니다", type=["csv"])
+    up_mkt = st.file_uploader(
+        "여기에 Marketing.csv(또는 marketing) 파일을 직접 올려서 바로 실행할 수 있습니다",
+        type=None,
+    )
     if up_mkt is None:
         st.stop()
-    mkt = prep_marketing_df(pd.read_csv(up_mkt))
+    mkt = prep_marketing_df(smart_read_table(up_mkt))
 
-inf = read_influencer_cached(inf_path) if inf_path is not None else None
+inf = None
+if inf_path is not None:
+    try:
+        inf = read_influencer_cached(inf_path, Path(inf_path).stat().st_mtime)
+    except Exception:
+        inf = None
 
 daily = mkt.groupby(["category", "c_date"])[["spend", "revenue"]].sum().reset_index()
 models = {c: fit_power(sub) for c, sub in daily.groupby("category")}
@@ -929,89 +992,7 @@ with main_col:
 
     # ----- 탭 C: 데이터 진단 -----
     with tab1:
-        html('<div class="sec-heading">1. Marketing.csv 품질 및 정제 내역</div>')
+        html('<div class="sec-heading">1. 마케팅 퍼널 데이터(Marketing) 품질 및 정제 내역</div>')
         html(
             f'<div class="kpi-row">'
-            f'<div class="kpi-box"><div class="kpi-lbl">총 관측 행 수</div>'
-            f'<div class="kpi-val">{len(mkt):,}행</div></div>'
-            f'<div class="kpi-box"><div class="kpi-lbl">수집 기간</div>'
-            f'<div class="kpi-val">21.02.01 ~ 02.28</div></div>'
-            f'<div class="kpi-box"><div class="kpi-lbl">결측치 합계</div>'
-            f'<div class="kpi-val">{int(mkt.isnull().sum().sum())}건</div></div>'
-            f"</div>"
-        )
-        st.write("**원본 캠페인 이름 표기 불일치 점검** (`facebOOK_tier2` → 소문자 표준화 처리)")
-        camp_cnt = mkt.groupby("campaign_name").size().rename("행 수").reset_index()
-        st.dataframe(camp_cnt, hide_index=True)
-
-        html('<div class="sec-heading">2. influencer_marketing_roi_dataset.csv 기각 근거</div>')
-        if inf is None:
-            up_inf = st.file_uploader(
-                "influencer_marketing_roi_dataset.csv 파일이 필요하다면 여기에 업로드하세요 (선택)",
-                type=["csv"],
-            )
-            if up_inf is not None:
-                inf = pd.read_csv(up_inf)
-
-        if inf is not None:
-            num = ["engagements", "estimated_reach", "product_sales", "campaign_duration_days"]
-            d_c1, d_c2 = st.columns(2)
-            d_c1.metric(
-                "비논리 이상치 (참여수 > 도달수)",
-                f"{(inf['engagements'] > inf['estimated_reach']).sum():,}건",
-            )
-            d_c2.metric(
-                "비논리 이상치 (판매수 > 도달수)",
-                f"{(inf['product_sales'] > inf['estimated_reach']).sum():,}건",
-            )
-            st.write("**수치형 변수 간 상관계수 행렬** (모든 상관계수가 0에 수렴하는 무작위 합성 데이터)")
-            st.dataframe(inf[num].corr().round(4))
-            st.write("**플랫폼별 평균 판매량 비교**")
-            plat_mean = (
-                inf.groupby("platform")["product_sales"]
-                .mean()
-                .round(1)
-                .rename("평균 판매량")
-                .reset_index()
-            )
-            st.dataframe(plat_mean, hide_index=True)
-            st.info(
-                "검증 결과 독립 난수로 생성된 합성 데이터로 확인되어, "
-                "왜곡된 추천을 막기 위해 예측 엔진에서 공식 배제했습니다."
-            )
-
-    # ----- 탭 D: 검증과 한계 -----
-    with tab4:
-        html('<div class="sec-heading">로그-로그 회귀 모형 탄력성 요약</div>')
-        mdl = pd.DataFrame(
-            [
-                {
-                    "채널": CAT_KO.get(c, c),
-                    "관측 일수": m["n"],
-                    "일 최대 관측 지출(INR)": round(m["max"]),
-                    "탄력성 b": round(m["b"], 3),
-                    "해석": (
-                        "1 미만: 지출 증가 대비 매출 증가율 둔화(수확체감)"
-                        if m["b"] < 1
-                        else "1 이상: 관측 구간 내 선형~체증 반응(외삽 주의)"
-                    ),
-                }
-                for c, m in models.items()
-            ]
-        )
-        st.dataframe(mdl, hide_index=True)
-
-        html('<div class="sec-heading">시간순 홀드아웃 검증 (2월 1~21일 학습 → 2월 22~28일 예측)</div>')
-        hold = holdout_check(daily, CUTOFF)
-        st.dataframe(hold.round(1), hide_index=True)
-        st.caption("모형 MAE가 기준선(단순 평균) MAE보다 낮을수록 예측력이 우수함을 의미합니다.")
-
-        html('<div class="sec-heading">분석 및 의사결정 시 한계점</div>')
-        html(
-            '<div class="white-card" style="line-height:1.75;font-size:14.5px;color:#3E3B38;">'
-            "• <b>표본 기간 제약</b>: 2021년 2월(28일) 단일 월 데이터이므로 계절성과 장기 이월 효과를 반영하지 못합니다.<br>"
-            "• <b>내생성 및 인과 한계</b>: 과거 예산이 무작위 배정되지 않았으므로 회귀식은 인과적 보장치가 아닌 관측 기반 추정치입니다.<br>"
-            "• <b>시장 환경 차이</b>: 인도 루피(INR) 기준 단가이므로 국내 적용 시에는 상대적 비율(ROMI, 전환율, 예산 비중) 위주로 참고해야 합니다.<br>"
-            "• <b>실무 적용 제언</b>: 시뮬레이터가 추천한 예산 비중을 초기 가이드라인으로 삼고, 소규모 A/B 테스트로 한계 효율을 재검증하세요."
-            "</div>"
-        )
+            f'<div class="kpi-box"><div class="kpi-lbl">총 관측 행 수
